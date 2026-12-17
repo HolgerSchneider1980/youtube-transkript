@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Transkript">
+<meta name="theme-color" content="#0b4f8a">
+<title>YouTube-Transkript</title>
+<meta name="claude:search" content="Eine kleine Web-App, die aus einem YouTube-Link eine Abschrift des Gesprochenen macht, getrennt nach Sprechern. Man fügt den Link ein, tippt auf Transkribieren und bekommt farbige Sprecherblöcke mit Zeitmarken, die man umbenennen, kopieren und als Textdatei speichern kann.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8ebf1);--mute:light-dark(#5b6170,#9aa1b0);--line:light-dark(#dde1e8,#262b35);--blue:light-dark(#0b4f8a,#6aa8e8);--red:light-dark(#c1121f,#ff6b74);--field:light-dark(#f4f6f9,#171b22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Literata,Georgia,serif;overflow-x:clip}
+header{background:var(--blue);color:#fff;padding:28px 16px 22px}
+header div,main{max-width:760px;margin:0 auto}
+h1{font-size:clamp(32px,7vw,46px);line-height:1.05;margin:0 0 6px;font-weight:600}
+header p{margin:0;opacity:.9}
+main{padding:20px 16px 60px}
+label{display:block;font-weight:600;margin:14px 0 6px}
+input,select{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);min-height:48px}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--red);outline-offset:1px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+button{font:inherit;font-weight:600;min-height:48px;padding:10px 18px;border-radius:10px;border:0;background:var(--red);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--blue);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+#go{width:100%;margin-top:18px;font-size:19px}
+.hint{color:var(--mute);font-size:14px;margin:6px 0 0}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+#status{margin:18px 0;padding:14px;border-radius:10px;background:var(--field);display:none}
+#status.err{color:var(--red)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:30%;background:var(--blue);animation:s 1.4s ease-in-out infinite}
+@keyframes s{0%{margin-left:-30%}100%{margin-left:100%}}
+@media(prefers-reduced-motion:reduce){.bar i{animation:none;width:100%}}
+#out{display:none;margin-top:24px}
+#out h2{font-size:26px;line-height:1.1;margin:0 0 4px}
+#speakers{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#speakers input{width:auto;flex:1 1 140px;min-height:44px;padding:8px 10px;border-left:6px solid var(--c)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}
+.seg{border-left:4px solid var(--c);padding:4px 0 4px 12px;margin:0 0 14px}
+.who{font-weight:600;color:var(--c);font-size:15px}
+.who time{color:var(--mute);font-weight:400;margin-left:6px}
+.seg p{margin:2px 0 0}
+#dl{display:none}
+</style>
+</head>
+<body>
+<header><div>
+<h1>YouTube-Transkript</h1>
+<p>Link einfügen, und du bekommst das Gesprochene als Text, getrennt nach Sprechern.</p>
+</div></header>
+<main>
+<form id="f">
+<label for="url">Link zum Video</label>
+<input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" required>
+<p class="hint">Nur öffentliche Videos. Tipp: in der YouTube-App auf „Teilen“ → „Link kopieren“.</p>
+<div class="row">
+<div><label for="n">Anzahl Sprecher</label>
+<select id="n"><option value="">automatisch</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+<div><label for="lang">Sprache des Textes</label>
+<select id="lang"><option value="orig">wie im Video</option><option value="de">ins Deutsche übersetzen</option></select></div>
+</div>
+<button id="go" type="submit">Transkribieren</button>
+<details id="set">
+<summary>Einstellungen (Gemini-Schlüssel)</summary>
+<label for="key">Google-Gemini-API-Schlüssel</label>
+<input id="key" type="password" autocomplete="off" placeholder="AIza…">
+<p class="hint">Kostenlos unter <a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a>. Bleibt nur auf diesem Gerät gespeichert.</p>
+<label for="model">Modell</label>
+<select id="model"><option value="">wird nach Eingabe des Schlüssels geladen</option></select>
+<p class="hint">„Flash“ ist schnell und reicht meistens. „Pro“ trennt Sprecher oft genauer, ist aber langsamer.</p>
+</details>
+</form>
+
+<div id="status" role="status"></div>
+
+<section id="out">
+<h2 id="title">Transkript</h2>
+<p class="hint">Tippe auf einen Namen, um den Sprecher umzubenennen.</p>
+<div id="speakers"></div>
+<div class="tools">
+<button type="button" id="copy">Text kopieren</button>
+<button type="button" class="ghost" id="save">Als .txt speichern</button>
+<a id="dl"></a>
+</div>
+<div id="segs"></div>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const API = 'https://generativelanguage.googleapis.com/v1beta/';
+const COLORS = ['#0b4f8a','#c1121f','#1b7f4b','#8a4b0b','#6a2c91','#0f7d86'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} }
+};
+let data = null; // {title, segments:[{speaker,start,text}]}
+let names = {};
+
+function status(msg, kind){
+  const s = $('status');
+  s.style.display = msg ? 'block' : 'none';
+  s.className = kind || '';
+  s.innerHTML = msg + (kind === 'busy' ? '<div class="bar"><i></i></div>' : '');
+}
+
+function normUrl(u){
+  u = u.trim();
+  const m = u.match(/(?:youtu\.be\/|v=|shorts\/|live\/|embed\/)([\w-]{11})/);
+  return m ? 'https://www.youtube.com/watch?v=' + m[1] : null;
+}
+
+async function loadModels(){
+  const key = $('key').value.trim();
+  const sel = $('model');
+  if (!key) return;
+  try {
+    const r = await fetch(API + 'models?pageSize=200', {headers:{'x-goog-api-key':key}});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message || r.status);
+    const ms = (j.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/',''))
+      .filter(n => /gemini/.test(n) && !/(image|tts|embed|audio|live|lite|robotics|computer)/.test(n));
+    if (!ms.length) throw new Error('Keine passenden Modelle gefunden');
+    const saved = store.get('yt-model');
+    const rank = n => (/flash/.test(n)?0:1) + (/(preview|exp)/.test(n)?0.5:0) - parseFloat((n.match(/gemini-(\d+(\.\d+)?)/)||[,0])[1])*2;
+    ms.sort((a,b) => rank(a)-rank(b));
+    sel.innerHTML = ms.map(n => `<option${n===saved?' selected':''}>${esc(n)}</option>`).join('');
+    status('');
+  } catch(e){
+    sel.innerHTML = '<option value="">–</option>';
+    status('Schlüssel funktioniert nicht: ' + esc(e.message), 'err');
+  }
+}
+
+function buildPrompt(){
+  const n = $('n').value;
+  const de = $('lang').value === 'de';
+  return [
+    'Erstelle eine vollständige, wortgetreue Abschrift von allem, was in diesem Video gesprochen wird.',
+    'Trenne den Text nach Sprechern (Diarisierung). Beginne einen neuen Abschnitt, sobald jemand anderes spricht.',
+    n ? `Im Video sprechen ${n} Person(en).` : 'Ermittle selbst, wie viele verschiedene Personen sprechen.',
+    'Benenne Sprecher mit ihrem echten Namen, wenn er im Video eindeutig genannt oder eingeblendet wird, sonst als "Sprecher 1", "Sprecher 2" usw. Verwende für dieselbe Person immer dieselbe Bezeichnung.',
+    de ? 'Übersetze den gesprochenen Text ins Deutsche.' : 'Schreibe den Text in der Sprache, in der gesprochen wird. Nicht übersetzen.',
+    'Lass nichts aus und fasse nicht zusammen. Füllwörter wie "äh" darfst du weglassen. Musik oder Geräusche ohne Sprache ignorierst du.',
+    'Gib zu jedem Abschnitt die Startzeit im Format MM:SS oder H:MM:SS an.',
+    'Gib in "title" einen kurzen Titel des Videos an.'
+  ].join('\n');
+}
+
+const SCHEMA = {
+  type:'OBJECT',
+  properties:{
+    title:{type:'STRING'},
+    segments:{type:'ARRAY', items:{type:'OBJECT', properties:{
+      speaker:{type:'STRING'}, start:{type:'STRING'}, text:{type:'STRING'}
+    }, required:['speaker','text']}}
+  },
+  required:['segments']
+};
+
+async function run(e){
+  e.preventDefault();
+  const url = normUrl($('url').value);
+  const key = $('key').value.trim();
+  const model = $('model').value;
+  if (!url){ status('Das sieht nicht nach einem YouTube-Link aus.', 'err'); return; }
+  if (!key || !model){ $('set').open = true; status('Bitte zuerst unten in den Einstellungen deinen Gemini-Schlüssel eintragen.', 'err'); $('key').focus(); return; }
+  store.set('yt-model', model);
+  $('go').disabled = true;
+  status('Video wird angehört und abgeschrieben. Das dauert je nach Länge 1 bis 5 Minuten. Bitte die Seite offen lassen.', 'busy');
+  try {
+    const body = {
+      contents:[{parts:[{file_data:{file_uri:url}},{text:buildPrompt()}]}],
+      generationConfig:{
+        responseMimeType:'application/json',
+        responseSchema:SCHEMA,
+        maxOutputTokens:65536,
+        temperature:0.2,
+        mediaResolution:'MEDIA_RESOLUTION_LOW'
+      }
+    };
+    const r = await fetch(`${API}models/${encodeURIComponent(model)}:generateContent`, {
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify(body)
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message || ('Fehler ' + r.status));
+    const cand = j.candidates?.[0];
+    const txt = (cand?.content?.parts || []).map(p => p.text || '').join('');
+    if (!txt) throw new Error('Keine Antwort erhalten' + (cand?.finishReason ? ' (' + cand.finishReason + ')' : '') + '.');
+    let parsed;
+    try { parsed = JSON.parse(txt); }
+    catch { throw new Error(cand?.finishReason === 'MAX_TOKENS' ? 'Das Video ist zu lang für einen Durchgang.' : 'Antwort konnte nicht gelesen werden.'); }
+    data = {title: parsed.title || 'Transkript', segments: (parsed.segments || []).filter(s => s.text)};
+    names = {};
+    render();
+    status(cand.finishReason === 'MAX_TOKENS' ? 'Achtung: Das Video war sehr lang, das Ende fehlt.' : '', cand.finishReason === 'MAX_TOKENS' ? 'err' : '');
+    $('out').scrollIntoView({behavior:'smooth'});
+  } catch(err){
+    let m = err.message || String(err);
+    if (/quota|rate/i.test(m)) m += ' – Das kostenlose Tageskontingent ist evtl. aufgebraucht. Morgen erneut versuchen.';
+    status('Hat nicht geklappt: ' + esc(m), 'err');
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+function speakers(){ return [...new Set(data.segments.map(s => s.speaker))]; }
+const color = sp => COLORS[speakers().indexOf(sp) % COLORS.length];
+const nm = sp => names[sp] || sp;
+
+function render(){
+  $('out').style.display = 'block';
+  $('title').textContent = data.title;
+  $('speakers').innerHTML = speakers().map((sp,i) =>
+    `<input style="--c:${color(sp)}" data-sp="${esc(sp)}" value="${esc(nm(sp))}" aria-label="Name für ${esc(sp)}">`).join('');
+  renderSegs();
+}
+function renderSegs(){
+  $('segs').innerHTML = data.segments.map(s =>
+    `<div class="seg" style="--c:${color(s.speaker)}"><div class="who">${esc(nm(s.speaker))}${s.start ? `<time>${esc(s.start)}</time>` : ''}</div><p>${esc(s.text)}</p></div>`).join('');
+}
+function plain(){
+  return data.title + '\n\n' + data.segments.map(s => `${nm(s.speaker)}${s.start ? ' [' + s.start + ']' : ''}:\n${s.text}`).join('\n\n') + '\n';
+}
+
+$('speakers').addEventListener('input', e => {
+  const sp = e.target.dataset.sp; if (!sp) return;
+  names[sp] = e.target.value.trim() || sp; renderSegs();
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(plain()); $('copy').textContent = 'Kopiert ✓'; }
+  catch { $('copy').textContent = 'Kopieren nicht möglich'; }
+  setTimeout(() => $('copy').textContent = 'Text kopieren', 2000);
+});
+$('save').addEventListener('click', () => {
+  const a = $('dl');
+  a.href = URL.createObjectURL(new Blob([plain()], {type:'text/plain;charset=utf-8'}));
+  a.download = (data.title || 'transkript').replace(/[^\wäöüÄÖÜß -]+/g,'').slice(0,60) + '.txt';
+  a.click();
+});
+$('f').addEventListener('submit', run);
+$('key').addEventListener('change', () => { store.set('yt-key', $('key').value.trim()); loadModels(); });
+
+$('key').value = store.get('yt-key');
+if ($('key').value) loadModels(); else $('set').open = true;
+}
+</script>
+</body>
+</html>
