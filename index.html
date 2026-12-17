@@ -49,6 +49,9 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 .seg.now{background:light-dark(#eef4fb,#16212e);border-radius:0 8px 8px 0}
 .seg{cursor:pointer}
 #read.on{background:var(--blue)}
+#sum{display:none;margin:0 0 22px;padding:14px 16px;border-radius:10px;background:var(--field);border-left:6px solid var(--red)}
+#sum h3{margin:0 0 6px;font-size:19px}
+#sumtext{white-space:pre-wrap;margin:0 0 12px}
 #dl{display:none}
 </style>
 </head>
@@ -90,7 +93,13 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 <button type="button" id="read">▶ Vorlesen</button>
 <button type="button" class="ghost" id="copy">Text kopieren</button>
 <button type="button" class="ghost" id="save">Als .txt speichern</button>
+<button type="button" class="ghost" id="mksum">Zusammenfassung</button>
 <a id="dl"></a>
+</div>
+<div id="sum" role="region" aria-label="Zusammenfassung">
+<h3>Zusammenfassung</h3>
+<p id="sumtext"></p>
+<button type="button" id="copysum">Zusammenfassung kopieren</button>
 </div>
 <div id="segs"></div>
 </section>
@@ -211,6 +220,7 @@ async function run(e){
     stopRead();
     data = {lang: $('lang').value === 'de' ? 'de-DE' : (parsed.language || ''), title: parsed.title || 'Transkript', segments: (parsed.segments || []).filter(s => s.text)};
     names = {};
+    $('sum').style.display = 'none';
     render();
     status(cand.finishReason === 'MAX_TOKENS' ? 'Achtung: Das Video war sehr lang, das Ende fehlt.' : '', cand.finishReason === 'MAX_TOKENS' ? 'err' : '');
     $('out').scrollIntoView({behavior:'smooth'});
@@ -317,6 +327,40 @@ if (tts){ tts.getVoices(); tts.addEventListener?.('voiceschanged', () => tts.get
 $('read').addEventListener('click', () => reading ? stopRead() : startRead(0));
 $('segs').addEventListener('click', e => {
   const el = e.target.closest('.seg'); if (el) startRead(+el.dataset.i);
+});
+
+// --- Zusammenfassung aus dem Transkript ---
+$('mksum').addEventListener('click', async () => {
+  const key = $('key').value.trim(), model = $('model').value;
+  if (!data || !key || !model) return;
+  const b = $('mksum'); b.disabled = true; b.textContent = 'Wird erstellt…';
+  try {
+    const prompt = 'Fasse dieses Transkript eines YouTube-Videos auf Deutsch zusammen. ' +
+      'Zuerst 2 bis 3 Sätze zum Kern, dann die wichtigsten Punkte als kurze Liste mit "- ". ' +
+      'Wenn mehrere Personen sprechen, nenne, wer welche Position vertritt. Keine Einleitung, kein Markdown außer der Liste.\n\n' + plain();
+    const r = await fetch(`${API}models/${encodeURIComponent(model)}:generateContent`, {
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.3}})
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message || ('Fehler ' + r.status));
+    const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+    if (!t) throw new Error('Keine Antwort erhalten.');
+    $('sumtext').textContent = t;
+    $('sum').style.display = 'block';
+    $('sum').scrollIntoView({behavior:'smooth', block:'nearest'});
+  } catch(err){
+    status('Zusammenfassung hat nicht geklappt: ' + esc(err.message || err), 'err');
+  } finally {
+    b.disabled = false; b.textContent = 'Zusammenfassung';
+  }
+});
+$('copysum').addEventListener('click', async () => {
+  const b = $('copysum');
+  try { await navigator.clipboard.writeText(data.title + ' – Zusammenfassung\n\n' + $('sumtext').textContent + '\n'); b.textContent = 'Kopiert ✓'; }
+  catch { b.textContent = 'Kopieren nicht möglich'; }
+  setTimeout(() => b.textContent = 'Zusammenfassung kopieren', 2000);
 });
 
 $('f').addEventListener('submit', run);
