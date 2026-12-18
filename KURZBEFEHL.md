@@ -41,6 +41,20 @@ Markiere dann das Wort **URL** (zwischen den Anführungszeichen, die Anführungs
 
 Zum Schluss unten auf das **ⓘ** (Details) tippen → **Im Share-Sheet anzeigen** einschalten. Bei „Empfängt“ reichen **URLs** und **Text**. Bei „Wenn keine Eingabe“ → **Zwischenablage abrufen**. So kannst du ihn auch starten, nachdem du einen Link kopiert hast.
 
+## Bei „high demand“ automatisch neu versuchen (empfohlen)
+
+Wenn Google gerade überlastet ist, liefert Schritt 4 nichts. So versucht der Kurzbefehl es bis zu 3-mal, beim 3. Mal mit einem leichteren Modell. Sobald ein Versuch klappt, hört er auf:
+
+1. Vor Schritt 3 die Aktion **„Text“** einfügen und leer lassen, darunter **„Variable festlegen“** → Name `Ergebnis`, Wert **Text**.
+2. Darunter die Aktion **„Liste“** mit drei Einträgen: `gemini-flash-latest`, `gemini-flash-latest`, `gemini-flash-lite-latest`.
+3. Darunter **„Mit jedem Objekt wiederholen“** (in **Liste**).
+4. In die Schleife: **„Wenn“** → **Ergebnis** → **hat keinen Wert**. In diesen Wenn-Teil die Schritte 3 und 4 ziehen.
+5. In Schritt 3 in der URL `gemini-flash-latest` markieren und durch die Variable **Wiederholungsobjekt** ersetzen.
+6. Direkt nach Schritt 4 (noch im Wenn-Teil) ein zweites **„Wenn“** → **Wörterbuchwert** → **hat einen Wert**:
+   - im Wenn-Teil: **„Variable festlegen“** → `Ergebnis` = **Wörterbuchwert**
+   - im Sonst-Teil: **„Warten“** → 10 Sekunden
+7. Nach der Schleife setzen die Schritte 5 bis 7 statt **Wörterbuchwert** die Variable **Ergebnis** ein.
+
 ## Benutzen
 
 YouTube-App → Video oder Short → **Teilen** → in der Leiste nach rechts wischen → **Mehr** → **Transkript**. Beim ersten Mal fragt iOS, ob der Kurzbefehl Google kontaktieren darf: **Immer erlauben**.

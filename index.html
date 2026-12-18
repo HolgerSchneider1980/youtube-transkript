@@ -155,6 +155,56 @@ async function loadModels(){
   }
 }
 
+// --- Gemini aufrufen, mit Wiederholung bei Überlastung und Ausweich-Modellen ---
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const busyErr = (st, m) => st === 503 || st === 500 || st === 504 || /high demand|overloaded|unavailable|try again later/i.test(m);
+async function errMsg(r){
+  let m = 'Fehler ' + r.status;
+  try { const j = await r.json(); m = (Array.isArray(j) ? j[0] : j).error?.message || m; } catch {}
+  return m;
+}
+function german(m){
+  if (busyErr(0, m)) return 'Gemini ist gerade bei Google überlastet, auch die Ausweich-Modelle. Das liegt nicht an dir. Bitte in ein paar Minuten noch einmal tippen.';
+  if (/quota|rate|exhausted|429/i.test(m)) return 'Das kostenlose Kontingent ist für den Moment aufgebraucht. Bitte später erneut versuchen.';
+  if (/api key|API_KEY|permission|401|403/i.test(m)) return 'Der Gemini-Schlüssel wird nicht akzeptiert. Bitte in den Einstellungen prüfen.';
+  if (/load failed|network|fetch/i.test(m)) return 'Die Verbindung wurde unterbrochen, z. B. weil das iPhone gesperrt oder die App gewechselt wurde. Bitte erneut versuchen.';
+  if (/not found|is not supported/i.test(m)) return 'Das gewählte Modell gibt es nicht (mehr). Bitte in den Einstellungen ein anderes wählen.';
+  if (/video|file_uri|invalid argument|private|unavailable video/i.test(m)) return 'Gemini konnte das Video nicht öffnen. Ist es öffentlich? (' + m + ')';
+  return m;
+}
+// Liste der Modelle: gewähltes zuerst, dann bis zu zwei andere aus der Auswahl
+function modelsToTry(){
+  const chosen = $('model').value;
+  const others = [...$('model').options].map(o => o.value).filter(v => v && v !== chosen);
+  const pref = others.filter(v => /flash/.test(v)).concat(others.filter(v => !/flash/.test(v)));
+  return [chosen, ...pref.slice(0, 2)];
+}
+// Liefert eine erfolgreiche Antwort; onWait(text) zeigt den Wartestatus
+async function callGemini(method, body, onWait){
+  const key = $('key').value.trim();
+  let last = '';
+  const list = modelsToTry();
+  for (let mi = 0; mi < list.length; mi++){
+    const model = list[mi];
+    for (let attempt = 0; attempt < 3; attempt++){
+      const r = await fetch(`${API}models/${encodeURIComponent(model)}:${method}`, {
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        body:JSON.stringify(body)
+      });
+      if (r.ok) return {r, model};
+      last = await errMsg(r);
+      if (!busyErr(r.status, last)) throw new Error(last);
+      if (attempt < 2){
+        const wait = [4, 10][attempt];
+        for (let t = wait; t > 0; t--){ onWait?.(`Gemini ist gerade überlastet. Neuer Versuch in ${t} s …`); await sleep(1000); }
+      }
+    }
+    if (mi + 1 < list.length) onWait?.(`Weiche auf Modell ${list[mi + 1]} aus …`);
+  }
+  throw new Error(last);
+}
+
 function buildPrompt(){
   const n = $('n').value;
   const de = $('lang').value === 'de';
@@ -217,16 +267,8 @@ async function run(e){
       contents:[{parts:[{file_data:{file_uri:url}},{text:buildPrompt()}]}],
       generationConfig:{ maxOutputTokens:65536, temperature:0.2, mediaResolution:'MEDIA_RESOLUTION_LOW' }
     };
-    const r = await fetch(`${API}models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-      method:'POST',
-      headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify(body)
-    });
-    if (!r.ok){
-      let m = 'Fehler ' + r.status;
-      try { const j = await r.json(); m = (Array.isArray(j) ? j[0] : j).error?.message || m; } catch {}
-      throw new Error(m);
-    }
+    const {r, model: used} = await callGemini('streamGenerateContent?alt=sse', body, t => status(esc(t), 'busy'));
+    if (used !== model) status('Läuft mit Ausweich-Modell ' + esc(used) + ' …', 'busy');
     const reader = r.body.getReader(), dec = new TextDecoder();
     let buf = '', first = true;
     for (;;){
@@ -254,10 +296,7 @@ async function run(e){
     render();
     status(finish === 'MAX_TOKENS' ? 'Achtung: Das Video war sehr lang, das Ende fehlt.' : 'Fertig.', finish === 'MAX_TOKENS' ? 'err' : '');
   } catch(err){
-    let m = err.message || String(err);
-    if (/quota|rate|exhausted/i.test(m)) m += ' – Das kostenlose Kontingent ist evtl. aufgebraucht. Später erneut versuchen.';
-    if (/load failed|network/i.test(m)) m += ' – Die Verbindung wurde unterbrochen, z. B. weil das iPhone gesperrt oder die App gewechselt wurde.';
-    status('Hat nicht geklappt: ' + esc(m), 'err');
+    status('Hat nicht geklappt: ' + esc(german(err.message || String(err))), 'err');
   } finally {
     $('go').disabled = false;
   }
@@ -368,20 +407,15 @@ $('mksum').addEventListener('click', async () => {
     const prompt = 'Fasse dieses Transkript eines YouTube-Videos auf Deutsch zusammen. ' +
       'Zuerst 2 bis 3 Sätze zum Kern, dann die wichtigsten Punkte als kurze Liste mit "- ". ' +
       'Wenn mehrere Personen sprechen, nenne, wer welche Position vertritt. Keine Einleitung, kein Markdown außer der Liste.\n\n' + plain();
-    const r = await fetch(`${API}models/${encodeURIComponent(model)}:generateContent`, {
-      method:'POST',
-      headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.3}})
-    });
+    const {r} = await callGemini('generateContent', {contents:[{parts:[{text:prompt}]}], generationConfig:{temperature:0.3}}, t => b.textContent = t.replace(/ …$/, ''));
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error?.message || ('Fehler ' + r.status));
     const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
     if (!t) throw new Error('Keine Antwort erhalten.');
     $('sumtext').textContent = t;
     $('sum').style.display = 'block';
     $('sum').scrollIntoView({behavior:'smooth', block:'nearest'});
   } catch(err){
-    status('Zusammenfassung hat nicht geklappt: ' + esc(err.message || err), 'err');
+    status('Zusammenfassung hat nicht geklappt: ' + esc(german(err.message || String(err))), 'err');
   } finally {
     b.disabled = false; b.textContent = 'Zusammenfassung';
   }
