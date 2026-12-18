@@ -8,3 +8,5 @@ Web-App fürs iPhone: YouTube-Link einfügen → das Gesprochene als Text, getre
 - Kostenloses Kontingent: bis zu 8 Stunden YouTube-Video pro Tag.
 
 Öffnen in Safari → Teilen → „Zum Home-Bildschirm“, dann verhält sie sich wie eine App.
+
+Anleitung für den Start direkt aus der YouTube-App (Teilen-Menü): [KURZBEFEHL.md](KURZBEFEHL.md)
